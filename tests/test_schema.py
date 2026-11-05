@@ -148,3 +148,47 @@ def test_deleting_a_label_in_use_is_rejected(conn):
                 (project, "bug"),
             )
     assert excinfo.value.diag.constraint_name == "annotations_project_id_label_fkey"
+
+
+def test_lock_needs_both_who_and_when(conn):
+    project = make_project(conn, ["billing"])
+    reviewer = make_user(conn, role="reviewer")
+
+    # a "who" with no "when" is refused
+    with pytest.raises(psycopg.errors.CheckViolation):
+        with conn.transaction():
+            conn.execute(
+                "INSERT INTO items (project_id, text, content_hash, locked_by) VALUES (%s, %s, %s, %s)",
+                (project, "a", "hash_a", reviewer),
+            )
+
+    # a "when" with no "who" is refused
+    with pytest.raises(psycopg.errors.CheckViolation):
+        with conn.transaction():
+            conn.execute(
+                "INSERT INTO items (project_id, text, content_hash, locked_at) VALUES (%s, %s, %s, now())",
+                (project, "b", "hash_b"),
+            )
+
+    # positive check: in_review with BOTH who and when works
+    conn.execute(
+        "INSERT INTO items (project_id, text, content_hash, status, locked_by, locked_at) "
+        "VALUES (%s, %s, %s, 'in_review', %s, now())",
+        (project, "c", "hash_c", reviewer),
+    )
+
+
+def test_review_final_label_must_belong_to_project(conn):
+    project = make_project(conn, ["bug", "other"])
+    make_project(conn, ["billing"])  # "billing" exists, but only in ANOTHER project
+    item = make_item(conn, project, "Checkout page is blank")
+    reviewer = make_user(conn, role="reviewer")
+
+    # "correct" to a label this project doesn't have is refused by the reviews foreign key
+    with pytest.raises(psycopg.errors.ForeignKeyViolation) as excinfo:
+        with conn.transaction():
+            make_review(conn, item, project, reviewer, decision="correct", final_label="billing")
+    assert excinfo.value.diag.constraint_name == "reviews_project_id_final_label_fkey"
+
+    # positive check: correcting to one of THIS project's labels works
+    make_review(conn, item, project, reviewer, decision="correct", final_label="bug")
