@@ -186,14 +186,14 @@ Seven tables. Read each as a sentence.
 | `role` CHECK + NOT NULL | a user with role `boss` (and a NULL role) | the bad-role test, and the `boss` experiment |
 | `status` CHECK | a typo status like `aproved` | the bad-status test |
 | `status <> 'in_review' OR locked_by IS NOT NULL` | an item "in review" that nobody holds | the in_review-without-lock test |
-| `(locked_by IS NULL) = (locked_at IS NULL)` | a lock with a holder but no time, or the reverse | no test written for this one yet |
+| `(locked_by IS NULL) = (locked_at IS NULL)` | a lock with a holder but no time, or the reverse | `test_lock_needs_both_who_and_when` |
 | `reviews.item_id UNIQUE` | two final reviews for one item | the second-review test |
 | annotation shape CHECK | AI+person, human without person, AI without confidence, human with confidence | the annotation-source test (four bad cases) |
 | `UNIQUE (id, project_id)` | nothing by itself: it makes the pair a legal foreign-key target | needed by the foreign-key tests below |
 | FK `(item_id, project_id) -> items(id, project_id)` | an annotation lying about which project its item is in | foreign-key test, "wrong project" case |
 | FK `(project_id, label) -> project_labels` | a label that isn't this project's (insert), and deleting a label in use (delete) | foreign-key test, "other project's label" case; the delete-label-in-use test |
 | `correct` needs `final_label` CHECK | "corrected" with no right answer saved | the correct-without-label test |
-| FK `(project_id, final_label)` on reviews | a `final_label` that isn't valid for the project, even though it is present | only tested if your correct-review test includes the invalid-label extra case |
+| FK `(project_id, final_label)` on reviews | a `final_label` that isn't valid for the project, even though it is present | `test_review_final_label_must_belong_to_project` (asserts `reviews_project_id_final_label_fkey`) |
 
 **CHECK vs FK, the question that closed M1:** the CHECK on `reviews` only says
 a label must be *present*; the foreign key says it must be *real for this
