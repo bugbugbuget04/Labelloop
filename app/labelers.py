@@ -50,8 +50,20 @@ class MockLabeler:
          6. Otherwise fall back: "other" if "other" in labels, else labels[0],
             with confidence 0.3.
         """
-        raise NotImplementedError
-
+        lowered = text.lower()
+        best_label = None
+        best_hits = 0
+        for label, keywords in KEYWORDS.items():
+            if label not in labels:  # this project doesn't have that label
+                continue
+            hits = sum(1 for kw in keywords if kw in lowered)
+            if hits > best_hits:  # > so on a tie the earlier label stays
+                best_label = label
+                best_hits = hits
+        if best_label is not None:
+            return best_label, min(0.6 + 0.1 * best_hits, 0.95)
+        fallback = "other" if "other" in labels else labels[0]
+        return fallback, 0.3
 
 def get_labeler() -> Labeler:
     """FastAPI dependency: pick the labeler named in the LABELER setting."""
