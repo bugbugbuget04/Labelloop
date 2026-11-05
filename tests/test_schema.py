@@ -1,0 +1,49 @@
+import psycopg
+import pytest
+
+from tests.helpers import make_item, make_project, make_user
+def test_duplicate_item_in_same_project_is_rejected(conn):
+    project_a = make_project(conn, ["billing", "bug"])
+    project_b = make_project(conn, ["billing", "bug"])
+    make_item(conn, project_a, "I was charged twice")
+
+    # Same text, same project -> UNIQUE (project_id, content_hash) must refuse it.
+    # `conn.transaction()` makes a savepoint, so the failure is undone locally
+    # and the connection stays usable for the next line.
+    with pytest.raises(psycopg.errors.UniqueViolation):
+        with conn.transaction():
+            make_item(conn, project_a, "I was charged twice")
+
+    # Same text in a DIFFERENT project is fine: the rule is per project.
+    make_item(conn, project_b, "I was charged twice")
+
+
+def test_bad_role_is_rejected(conn):
+    with pytest.raises(psycopg.errors.CheckViolation):
+        with conn.transaction():
+            conn.execute(
+                "INSERT INTO users (name, role) VALUES (%s, %s)",
+                ("Test", "boss"),
+            )
+    # positive check: a real role works
+    make_user(conn, role="reviewer")
+
+
+def test_bad_status_is_rejected(conn):
+    project = make_project(conn, ["billing"])
+    with pytest.raises(psycopg.errors.CheckViolation):
+        with conn.transaction():
+            conn.execute(
+                "INSERT INTO items (project_id, text, content_hash, status) VALUES (%s, %s, %s, %s)",
+                (project, "hello", "hash1", "aproved"),
+            )
+
+
+def test_in_review_without_lock_is_rejected(conn):
+    project = make_project(conn, ["billing"])
+    with pytest.raises(psycopg.errors.CheckViolation):
+        with conn.transaction():
+            conn.execute(
+                "INSERT INTO items (project_id, text, content_hash, status) VALUES (%s, %s, %s, %s)",
+                (project, "hello", "hash2", "in_review"),
+            )

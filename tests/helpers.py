@@ -1,0 +1,38 @@
+"""Small functions that insert valid rows, so each test can focus on the ONE
+rule it is trying to break. Every function returns the new row's id."""
+import hashlib
+import uuid
+
+
+def make_user(conn, role="annotator"):
+    row = conn.execute(
+        "INSERT INTO users (name, role) VALUES (%s, %s) RETURNING id",
+        ("Test User", role),
+    ).fetchone()
+    return row[0]
+
+
+def make_project(conn, labels):
+    # Random name: project names are UNIQUE and the dev database may already
+    # hold a seeded project.
+    name = f"test-{uuid.uuid4().hex[:8]}"
+    project_id = conn.execute(
+        "INSERT INTO projects (name) VALUES (%s) RETURNING id", (name,)
+    ).fetchone()[0]
+    for label in labels:
+        conn.execute(
+            "INSERT INTO project_labels (project_id, label) VALUES (%s, %s)",
+            (project_id, label),
+        )
+    return project_id
+
+
+def make_item(conn, project_id, text, status="pending"):
+    # The same fingerprint the real upload code will use: sha256 of the text.
+    content_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    row = conn.execute(
+        "INSERT INTO items (project_id, text, content_hash, status)"
+        " VALUES (%s, %s, %s, %s) RETURNING id",
+        (project_id, text, content_hash, status),
+    ).fetchone()
+    return row[0]
