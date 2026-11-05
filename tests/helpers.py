@@ -54,3 +54,29 @@ def make_annotation(conn, item_id, project_id, label, source, annotator_id=None,
         (item_id, project_id, source, annotator_id, label, confidence),
     ).fetchone()
     return row[0]
+
+def make_committed_project(api_env, labels=("billing", "bug"), suffix="proj"):
+    """A COMMITTED project with labels, named under the api_env prefix so the
+    fixture deletes it afterwards. For API tests (the server uses its own connections)."""
+    conn = api_env.conn
+    project_id = conn.execute(
+        "INSERT INTO projects (name) VALUES (%s) RETURNING id",
+        (f"{api_env.prefix}{suffix}",),
+    ).fetchone()[0]
+    for label in labels:
+        conn.execute(
+            "INSERT INTO project_labels (project_id, label) VALUES (%s, %s)",
+            (project_id, label),
+        )
+    return project_id
+
+
+def add_committed_items(api_env, project_id, texts):
+    """Insert 'pending' items straight into the database (committed). Returns their ids."""
+    return [
+        api_env.conn.execute(
+            "INSERT INTO items (project_id, text, content_hash) VALUES (%s, %s, %s) RETURNING id",
+            (project_id, normalize_text(t), content_hash(t)),
+        ).fetchone()[0]
+        for t in texts
+    ]

@@ -65,6 +65,9 @@ CREATE TABLE annotations (
     )
 );
 CREATE INDEX annotations_item_idx ON annotations (item_id);
+-- At most ONE ai annotation per item (a human may add their own, any number of times).
+-- A partial unique index: only rows WHERE source = 'ai' take part in the uniqueness.
+CREATE UNIQUE INDEX annotations_one_ai_per_item ON annotations (item_id) WHERE source = 'ai';
 
 -- reviews: the one final human decision per item
 CREATE TABLE reviews (

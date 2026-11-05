@@ -26,3 +26,16 @@ def write_audit(conn, entity: str, entity_id: int, action: str,
         "VALUES (%s, %s, %s, %s, %s)",
         (entity, entity_id, action, actor_id, Jsonb(payload or {})),
     )
+
+def write_audit_many(conn, rows: list[tuple]) -> None:
+    """write_audit for many rows in one batch (one network trip, not one per row).
+    Each row is (entity, entity_id, action, actor_id, payload_dict_or_None).
+    Same rules: uses the caller's conn, no commit in here."""
+    if not rows:
+        return
+    with conn.cursor() as cur:
+        cur.executemany(
+            "INSERT INTO audit_log (entity, entity_id, action, actor_id, payload) "
+            "VALUES (%s, %s, %s, %s, %s)",
+            [(e, i, a, actor, Jsonb(p or {})) for e, i, a, actor, p in rows],
+        )

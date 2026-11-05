@@ -156,3 +156,27 @@ Each real choice: options considered, what we picked, and why.
   always describe the same string.
 - **Not covered:** `"a  b"` vs `"a b"` (inner spaces) and `"Hi"` vs `"hi"` are still different.
 - **Loose end closed:** `tests/helpers.py` no longer has its own hash code.
+
+## M2: prelabel design
+- **Audit:** one `audit_log` row per item (`entity='item'`, `action='prelabel'`,
+  payload = label, confidence, labeler name). More rows, but the log's job is to
+  trace one item's history.
+- **Database guard against double labeling:** partial unique index
+  `annotations_one_ai_per_item ON annotations (item_id) WHERE source = 'ai'`
+  (a human may still add their own annotations). Applied with `apply_schema.py --reset`
+  + `seed.py` (dev data only; the reset script refused to run unless only demo data was present).
+- **Two prelabel runs at once:** the endpoint takes its items with
+  `FOR UPDATE SKIP LOCKED`, so the second run skips rows the first holds.
+- **Speed:** three batched statements (annotations, status update, audit rows),
+  not three per item, because every statement is a network trip to Neon.
+  `?limit=` (default 500, max 5000) keeps one request short; the reply says how many
+  are `remaining_pending`.
+- **The labeler's answer is never trusted:** label must be one of the project's,
+  confidence a number in 0..1, else the item is counted as `failed` and stays `pending`.
+- **`LABELER` is now `Literal["mock","claude"]`:** any other value stops the app at start-up.
+  `claude` answers 501 until M5.
+- **Known limitation (accepted):** an item that keeps failing validation stays
+  `pending` and is retried on every call. Worse, failed items sort first by id, so if
+  `limit` or more items fail permanently, later items are never reached. The mock cannot
+  fail, so this is not reachable today. M5 (SPEC §7: retry once, then mark the item for
+  human-only review) removes it by moving failed items out of `pending`.

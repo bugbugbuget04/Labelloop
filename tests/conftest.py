@@ -39,6 +39,10 @@ def _purge(conn, prefix: str) -> None:
             (like,),
         )
         conn.execute(
+            "DELETE FROM annotations WHERE project_id IN (SELECT id FROM projects WHERE name LIKE %s)",
+            (like,),
+        )
+        conn.execute(
             "DELETE FROM items WHERE project_id IN (SELECT id FROM projects WHERE name LIKE %s)",
             (like,),
         )

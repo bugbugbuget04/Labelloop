@@ -94,8 +94,10 @@ def test_label_from_another_project_is_rejected(conn):
     project_b = make_project(conn, ["invoice"])
     item = make_item(conn, project_a, "My invoice is wrong")
 
-    # positive check: a label from the item's own project works
-    make_annotation(conn, item, project_a, "bug", "ai", confidence=0.9)
+    # positive check on its OWN item, so `item` stays free of AI annotations
+    # (the one-AI-per-item index would otherwise fire before the foreign keys)
+    ok_item = make_item(conn, project_a, "The app crashes on start")
+    make_annotation(conn, ok_item, project_a, "bug", "ai", confidence=0.9)
 
     # 1) the item's real project, but a label that only exists in project B
     with pytest.raises(psycopg.errors.ForeignKeyViolation) as excinfo:
