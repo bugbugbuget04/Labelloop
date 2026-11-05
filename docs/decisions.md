@@ -100,3 +100,13 @@ Each real choice: options considered, what we picked, and why.
 - `items` has `CHECK ((locked_by IS NULL) = (locked_at IS NULL))`. Both are
   set or both are empty, so the 10-minute expiry rule can never meet a lock
   with a holder but no time (or the reverse).
+
+## M1: how "the same text" is decided (content_hash)
+- **Picked:** `content_hash = sha256(text)` exactly as given (`app/hashing.py`).
+  No trimming, no lower-casing.
+- **Consequence:** `"Hi"`, `"hi"` and `"Hi "` count as three different items.
+  Simple and predictable, but an upload with stray spaces can slip past the
+  duplicate check.
+- **Revisit:** when the M2 CSV upload exists, decide whether to trim whitespace
+  before hashing (and store the trimmed text, so hash and text always agree).
+- **Loose end:** `tests/helpers.py` still has its own copy of the hash code.
