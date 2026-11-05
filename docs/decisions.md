@@ -110,3 +110,26 @@ Each real choice: options considered, what we picked, and why.
 - **Revisit:** when the M2 CSV upload exists, decide whether to trim whitespace
   before hashing (and store the trimmed text, so hash and text always agree).
 - **Loose end:** `tests/helpers.py` still has its own copy of the hash code.
+
+## M2: how the API commits (autocommit connection + `with conn.transaction()`)
+- **Options:** (a) commit in the `get_db` dependency after `yield`, (b) each
+  write endpoint wraps its writes in `with conn.transaction()` on an
+  autocommit connection.
+- **Picked:** (b).
+- **Why:** per the FastAPI docs (checked with Context7), the code after `yield`
+  runs *after the response is sent* in current FastAPI (installed 0.162), so (a)
+  could answer "created" before the commit happens or fails. Also, on a normal
+  psycopg connection, `transaction()` after any earlier query is only a
+  savepoint and commits nothing (psycopg docs); autocommit avoids that trap,
+  because the user lookup in `current_user` runs on the same connection first.
+- **Cost:** every write endpoint must remember its `with conn.transaction()`.
+
+## M2: project input is cleaned, not just checked
+- Names are stripped; labels are stripped and lower-cased (`" Billing "` ->
+  `"billing"`); blank labels, an empty list and duplicates after cleaning are
+  rejected with 422. The database CHECKs stay as the safety net.
+
+## M2: API tests commit real rows and clean up
+- Each API test gets users and project names under a random `apitest-<hex>-`
+  prefix; the fixture deletes everything with that prefix in a `finally`, so a
+  failing test still cleans up. A separate Neon branch is a possible later upgrade.

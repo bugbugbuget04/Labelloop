@@ -1,0 +1,69 @@
+import psycopg
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field, field_validator
+
+from app.audit import write_audit
+from app.deps import User, get_db, require_role
+
+router = APIRouter()
+
+
+class ProjectCreate(BaseModel):
+    name: str
+    labels: list[str] = Field(min_length=1)  # at least one label (the known gap, closed in the API)
+
+    @field_validator("name")
+    @classmethod
+    def name_not_blank(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("name must not be blank")
+        return value
+
+    @field_validator("labels")
+    @classmethod
+    def clean_labels(cls, values: list[str]) -> list[str]:
+        # Same rules as the database CHECKs (not blank, lowercase), but here we
+        # fix what we can instead of rejecting: " Billing " becomes "billing".
+        cleaned = [v.strip().lower() for v in values]
+        if any(not v for v in cleaned):
+            raise ValueError("labels must not be blank")
+        if len(set(cleaned)) != len(cleaned):
+            raise ValueError("labels must be unique")
+        return cleaned
+
+
+class ProjectOut(BaseModel):
+    id: int
+    name: str
+    labels: list[str]
+
+
+@router.post("/projects", status_code=201, response_model=ProjectOut)
+def create_project(
+    body: ProjectCreate,
+    user: User = Depends(require_role("admin")),
+    conn=Depends(get_db),
+):
+    try:
+        # One real transaction (the connection is autocommit): the project, its
+        # labels and the audit row are all saved, or none of them are.
+        with conn.transaction():
+            project_id = conn.execute(
+                "INSERT INTO projects (name) VALUES (%s) RETURNING id", (body.name,)
+            ).fetchone()[0]
+            for label in body.labels:
+                conn.execute(
+                    "INSERT INTO project_labels (project_id, label) VALUES (%s, %s)",
+                    (project_id, label),
+                )
+            write_audit(
+                conn, "project", project_id, "create", user.id,
+                {"name": body.name, "labels": body.labels},
+            )
+    except psycopg.errors.UniqueViolation as err:
+        # Only the name rule is a client mistake. Any other unique clash is our bug.
+        if err.diag.constraint_name == "projects_name_key":
+            raise HTTPException(status_code=409, detail="a project with that name already exists") from None
+        raise
+    return ProjectOut(id=project_id, name=body.name, labels=body.labels)

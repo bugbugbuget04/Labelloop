@@ -1,8 +1,10 @@
 from fastapi import FastAPI, HTTPException
 import psycopg
 from app.db import get_conn
+from app.projects import router as projects_router
 
 app = FastAPI(title="LabelLoop")
+app.include_router(projects_router)
 
 
 @app.get("/health")
