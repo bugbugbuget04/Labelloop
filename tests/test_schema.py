@@ -3,6 +3,7 @@ import pytest
 
 from tests.helpers import make_annotation, make_item, make_project, make_review, make_user
 
+
 def test_duplicate_item_in_same_project_is_rejected(conn):
     project_a = make_project(conn, ["billing", "bug"])
     project_b = make_project(conn, ["billing", "bug"])
@@ -86,3 +87,24 @@ def test_annotation_source_rules(conn):
             with conn.transaction():
                 make_annotation(conn, item, project, "billing", source,
                                 annotator_id=annotator_id, confidence=confidence)
+
+
+def test_label_from_another_project_is_rejected(conn):
+    project_a = make_project(conn, ["billing", "bug"])
+    project_b = make_project(conn, ["invoice"])
+    item = make_item(conn, project_a, "My invoice is wrong")
+
+    # positive check: a label from the item's own project works
+    make_annotation(conn, item, project_a, "bug", "ai", confidence=0.9)
+
+    # 1) the item's real project, but a label that only exists in project B
+    with pytest.raises(psycopg.errors.ForeignKeyViolation) as excinfo:
+        with conn.transaction():
+            make_annotation(conn, item, project_a, "invoice", "ai", confidence=0.9)
+    assert excinfo.value.diag.constraint_name == "annotations_project_id_label_fkey"
+
+    # 2) the sneaky one: claim the item is in project B, where "invoice" IS valid
+    with pytest.raises(psycopg.errors.ForeignKeyViolation) as excinfo:
+        with conn.transaction():
+            make_annotation(conn, item, project_b, "invoice", "ai", confidence=0.9)
+    assert excinfo.value.diag.constraint_name == "annotations_item_id_project_id_fkey"
