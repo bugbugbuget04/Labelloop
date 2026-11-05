@@ -1,8 +1,7 @@
 import psycopg
 import pytest
 
-from tests.helpers import make_item, make_project, make_review, make_user
-
+from tests.helpers import make_annotation, make_item, make_project, make_review, make_user
 
 def test_duplicate_item_in_same_project_is_rejected(conn):
     project_a = make_project(conn, ["billing", "bug"])
@@ -64,3 +63,26 @@ def test_second_review_for_same_item_is_rejected(conn):
     with pytest.raises(psycopg.errors.UniqueViolation):
         with conn.transaction():
             make_review(conn, item, project, reviewer_b, decision="reject")
+
+
+def test_annotation_source_rules(conn):
+    project = make_project(conn, ["billing"])
+    item = make_item(conn, project, "I was charged twice")
+    annotator = make_user(conn)
+
+    # positive checks: the two allowed shapes
+    make_annotation(conn, item, project, "billing", "ai", confidence=0.9)
+    make_annotation(conn, item, project, "billing", "human", annotator_id=annotator)
+
+    # every bad combination must be refused
+    bad_cases = [
+        ("ai", annotator, 0.9),     # ai WITH an annotator
+        ("human", None, None),      # human WITHOUT an annotator
+        ("ai", None, None),         # ai without a confidence
+        ("human", annotator, 0.9),  # human WITH a confidence
+    ]
+    for source, annotator_id, confidence in bad_cases:
+        with pytest.raises(psycopg.errors.CheckViolation):
+            with conn.transaction():
+                make_annotation(conn, item, project, "billing", source,
+                                annotator_id=annotator_id, confidence=confidence)

@@ -45,3 +45,11 @@ def make_review(conn, item_id, project_id, reviewer_id, decision="approve", fina
         (item_id, project_id, reviewer_id, decision, final_label),
     ).fetchone()
     return row[0]
+
+def make_annotation(conn, item_id, project_id, label, source, annotator_id=None, confidence=None):
+    row = conn.execute(
+        "INSERT INTO annotations (item_id, project_id, source, annotator_id, label, confidence) "
+        "VALUES (%s, %s, %s, %s, %s, %s) RETURNING id",
+        (item_id, project_id, source, annotator_id, label, confidence),
+    ).fetchone()
+    return row[0]
