@@ -133,3 +133,26 @@ Each real choice: options considered, what we picked, and why.
 - Each API test gets users and project names under a random `apitest-<hex>-`
   prefix; the fixture deletes everything with that prefix in a `finally`, so a
   failing test still cleans up. A separate Neon branch is a possible later upgrade.
+
+## M2: CSV arrives as the plain request body (`Content-Type: text/csv`), not multipart
+- **Options:** (a) multipart file upload (needs the new package `python-multipart`),
+  (b) the CSV as the raw request body.
+- **Picked:** (b).
+- **Why:** no new dependency (CLAUDE.md: ask before adding one). The React upload
+  page can send it with `fetch(url, { method: "POST", headers: { "Content-Type": "text/csv" }, body: file })`.
+- **Trade-offs:** (1) a browser `<form>` with a file input won't work without
+  JavaScript; (2) the upload carries no file name or extra form fields (the project
+  id is already in the URL); (3) FastAPI does not limit a raw body, so we set our
+  own limit (5 MB -> 413) and require the header (otherwise 415). Multipart streams
+  large files to disk; ours reads the whole body into memory, fine for CSVs of this size.
+- **Revisit:** if uploads of tens of MB are needed.
+
+## M2: item text is trimmed before hashing AND before storing (supersedes "exact sha256")
+- **Picked:** `normalize_text` in `app/hashing.py` = `text.strip()`. `content_hash`
+  hashes the normalized text; every writer (upload, seed, test helpers) stores
+  `normalize_text(text)`. Case is kept; spaces inside are kept.
+- **Why:** `"Hi"` and `"Hi "` were two items. One shared function means upload,
+  seed and tests cannot disagree; storing the trimmed text means hash and text
+  always describe the same string.
+- **Not covered:** `"a  b"` vs `"a b"` (inner spaces) and `"Hi"` vs `"hi"` are still different.
+- **Loose end closed:** `tests/helpers.py` no longer has its own hash code.

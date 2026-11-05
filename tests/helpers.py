@@ -1,7 +1,8 @@
 """Small functions that insert valid rows, so each test can focus on the ONE
 rule it is trying to break. Every function returns the new row's id."""
-import hashlib
 import uuid
+
+from app.hashing import content_hash, normalize_text
 
 
 def make_user(conn, role="annotator"):
@@ -28,12 +29,12 @@ def make_project(conn, labels):
 
 
 def make_item(conn, project_id, text, status="pending"):
-    # The same fingerprint the real upload code will use: sha256 of the text.
-    content_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    # Same rule as the real upload code: store the trimmed text and its hash.
+    clean = normalize_text(text)
     row = conn.execute(
         "INSERT INTO items (project_id, text, content_hash, status)"
         " VALUES (%s, %s, %s, %s) RETURNING id",
-        (project_id, text, content_hash, status),
+        (project_id, clean, content_hash(clean), status),
     ).fetchone()
     return row[0]
 

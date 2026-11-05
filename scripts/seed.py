@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from app.db import get_conn  # noqa: E402
-from app.hashing import content_hash  # noqa: E402
+from app.hashing import content_hash, normalize_text  # noqa: E402
 
 CSV_PATH = ROOT / "data" / "seed.csv"
 PROJECT_NAME = "demo-support"
@@ -68,7 +68,7 @@ def ensure_project(conn) -> int:
 
 def insert_items(conn, project_id: int, texts: list[str]) -> int:
     """Insert items, skipping any that already exist. Returns how many were inserted."""
-    rows = [(project_id, text, content_hash(text)) for text in texts]
+    rows = [(project_id, normalize_text(text), content_hash(text)) for text in texts]
     with conn.cursor() as cur:
         cur.executemany(
             "INSERT INTO items (project_id, text, content_hash) VALUES (%s, %s, %s) "

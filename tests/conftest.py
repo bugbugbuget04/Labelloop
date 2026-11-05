@@ -38,6 +38,10 @@ def _purge(conn, prefix: str) -> None:
             "DELETE FROM audit_log WHERE actor_id IN (SELECT id FROM users WHERE name LIKE %s)",
             (like,),
         )
+        conn.execute(
+            "DELETE FROM items WHERE project_id IN (SELECT id FROM projects WHERE name LIKE %s)",
+            (like,),
+        )
         conn.execute("DELETE FROM projects WHERE name LIKE %s", (like,))  # labels cascade
         conn.execute("DELETE FROM users WHERE name LIKE %s", (like,))
 
