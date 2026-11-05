@@ -68,7 +68,7 @@ def insert_items(conn, project_id: int, texts: list[str]) -> int:
     """
     if not texts:  # a file with only blank rows: nothing to insert
         return 0
-    rows = [(project_id, text, content_hash(text)) for text in texts]
+    rows = [(project_id, normalize_text(text), content_hash(text)) for text in texts]
     with conn.cursor() as cur:
         cur.executemany(
             "INSERT INTO items (project_id, text, content_hash) VALUES (%s, %s, %s) "
