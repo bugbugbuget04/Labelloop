@@ -1,5 +1,6 @@
 from fastapi.testclient import TestClient
 
+from app.audit import write_audit as real_write_audit
 from app.main import app
 
 client = TestClient(app)
@@ -65,3 +66,83 @@ def test_failed_audit_write_rolls_back_the_project(api_env, monkeypatch):
         "SELECT count(*) FROM projects WHERE name = %s", (name,)
     ).fetchone()[0]
     assert count == 0
+
+
+def test_audit_row_and_project_commit_together(api_env, monkeypatch):
+    """The audit row is written, THEN something fails: neither may survive."""
+    def audit_then_crash(*args, **kwargs):
+        real_write_audit(*args, **kwargs)        # the audit row IS written...
+        raise RuntimeError("crash after audit")  # ...then the request fails
+
+    monkeypatch.setattr("app.projects.write_audit", audit_then_crash)
+    quiet_client = TestClient(app, raise_server_exceptions=False)
+    admin = api_env.users["admin"]
+    name = f"{api_env.prefix}halfdone"
+
+    response = quiet_client.post(
+        "/projects",
+        json={"name": name, "labels": ["billing"]},
+        headers=as_user(admin),
+    )
+    assert response.status_code == 500
+
+    conn = api_env.conn
+    projects = conn.execute(
+        "SELECT count(*) FROM projects WHERE name = %s", (name,)
+    ).fetchone()[0]
+    audits = conn.execute(
+        "SELECT count(*) FROM audit_log WHERE entity = 'project' AND actor_id = %s",
+        (admin,),
+    ).fetchone()[0]
+    assert projects == 0
+    assert audits == 0  # only true if the audit row was in the SAME transaction
+
+
+def test_empty_labels_returns_422(api_env):
+    response = client.post(
+        "/projects",
+        json={"name": f"{api_env.prefix}empty", "labels": []},
+        headers=as_user(api_env.users["admin"]),
+    )
+    assert response.status_code == 422
+
+
+def test_duplicate_project_name_returns_409(api_env):
+    name = f"{api_env.prefix}twice"
+    headers = as_user(api_env.users["admin"])
+    body = {"name": name, "labels": ["billing"]}
+
+    assert client.post("/projects", json=body, headers=headers).status_code == 201
+    assert client.post("/projects", json=body, headers=headers).status_code == 409
+
+    count = api_env.conn.execute(
+        "SELECT count(*) FROM projects WHERE name = %s", (name,)
+    ).fetchone()[0]
+    assert count == 1
+
+
+def test_bad_identity_returns_401(api_env):
+    body = {"name": f"{api_env.prefix}nobody", "labels": ["billing"]}
+    bad_headers = [
+        {},                           # no header at all
+        {"X-User-Id": "abc"},         # not a number
+        {"X-User-Id": "999999999"},   # a number, but no such user
+    ]
+    for headers in bad_headers:
+        response = client.post("/projects", json=body, headers=headers)
+        assert response.status_code == 401
+
+
+def test_non_admins_get_403(api_env):
+    for role in ("reviewer", "annotator"):
+        name = f"{api_env.prefix}by-{role}"
+        response = client.post(
+            "/projects",
+            json={"name": name, "labels": ["billing"]},
+            headers=as_user(api_env.users[role]),
+        )
+        assert response.status_code == 403
+        count = api_env.conn.execute(
+            "SELECT count(*) FROM projects WHERE name = %s", (name,)
+        ).fetchone()[0]
+        assert count == 0  # refused AND nothing was created
