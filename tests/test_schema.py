@@ -108,3 +108,43 @@ def test_label_from_another_project_is_rejected(conn):
         with conn.transaction():
             make_annotation(conn, item, project_b, "invoice", "ai", confidence=0.9)
     assert excinfo.value.diag.constraint_name == "annotations_item_id_project_id_fkey"
+
+
+def test_correct_review_needs_final_label(conn):
+    project = make_project(conn, ["billing", "bug"])
+    item_a = make_item(conn, project, "App crashes on login")
+    item_b = make_item(conn, project, "App freezes on startup")
+    item_c = make_item(conn, project, "Login button is grey")
+    reviewer = make_user(conn, role="reviewer")
+
+    # positive check: "correct" WITH a final label works
+    make_review(conn, item_a, project, reviewer, decision="correct", final_label="bug")
+
+    # positive check: "approve" WITHOUT a final label is fine
+    make_review(conn, item_c, project, reviewer, decision="approve")
+
+    # "correct" WITHOUT a final label must be refused
+    with pytest.raises(psycopg.errors.CheckViolation):
+        with conn.transaction():
+            make_review(conn, item_b, project, reviewer, decision="correct")
+
+
+def test_deleting_a_label_in_use_is_rejected(conn):
+    project = make_project(conn, ["billing", "bug", "other"])
+    item = make_item(conn, project, "The export button does nothing")
+    make_annotation(conn, item, project, "bug", "ai", confidence=0.8)
+
+    # positive check: an UNUSED label can be removed
+    conn.execute(
+        "DELETE FROM project_labels WHERE project_id = %s AND label = %s",
+        (project, "other"),
+    )
+
+    # a label that an annotation uses cannot be removed (your "remove bug" scenario)
+    with pytest.raises(psycopg.errors.ForeignKeyViolation) as excinfo:
+        with conn.transaction():
+            conn.execute(
+                "DELETE FROM project_labels WHERE project_id = %s AND label = %s",
+                (project, "bug"),
+            )
+    assert excinfo.value.diag.constraint_name == "annotations_project_id_label_fkey"
