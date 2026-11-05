@@ -1,7 +1,9 @@
 import psycopg
 import pytest
 
-from tests.helpers import make_item, make_project, make_user
+from tests.helpers import make_item, make_project, make_review, make_user
+
+
 def test_duplicate_item_in_same_project_is_rejected(conn):
     project_a = make_project(conn, ["billing", "bug"])
     project_b = make_project(conn, ["billing", "bug"])
@@ -47,3 +49,18 @@ def test_in_review_without_lock_is_rejected(conn):
                 "INSERT INTO items (project_id, text, content_hash, status) VALUES (%s, %s, %s, %s)",
                 (project, "hello", "hash2", "in_review"),
             )
+
+
+def test_second_review_for_same_item_is_rejected(conn):
+    project = make_project(conn, ["billing"])
+    item = make_item(conn, project, "Please refund my order")
+    reviewer_a = make_user(conn, role="reviewer")
+    reviewer_b = make_user(conn, role="reviewer")
+
+    # positive check: the first review is allowed
+    make_review(conn, item, project, reviewer_a)
+
+    # a second review of the SAME item, by someone else, with a different decision
+    with pytest.raises(psycopg.errors.UniqueViolation):
+        with conn.transaction():
+            make_review(conn, item, project, reviewer_b, decision="reject")

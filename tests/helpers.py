@@ -36,3 +36,12 @@ def make_item(conn, project_id, text, status="pending"):
         (project_id, text, content_hash, status),
     ).fetchone()
     return row[0]
+
+
+def make_review(conn, item_id, project_id, reviewer_id, decision="approve", final_label=None):
+    row = conn.execute(
+        "INSERT INTO reviews (item_id, project_id, reviewer_id, decision, final_label) "
+        "VALUES (%s, %s, %s, %s, %s) RETURNING id",
+        (item_id, project_id, reviewer_id, decision, final_label),
+    ).fetchone()
+    return row[0]
