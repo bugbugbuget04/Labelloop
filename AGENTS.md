@@ -31,8 +31,7 @@ must understand every line that ships.**
 - pytest for tests
 - Frontend: React + TypeScript with Vite, in `web/`
 - AI pre-labeling: a pluggable labeler. `LABELER=mock` (free, default) or
-  `LABELER=Codex` (needs `ANTHROPIC_API_KEY`)
-
+   `LABELER=claude` (needs `ANTHROPIC_API_KEY`)
 ## Rules
 - Tests come with every API change. `pytest` must pass before a task counts as done.
 - Every database rule that protects correctness lives in the database (constraints),
