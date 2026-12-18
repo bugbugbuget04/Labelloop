@@ -80,3 +80,31 @@ def add_committed_items(api_env, project_id, texts):
         ).fetchone()[0]
         for t in texts
     ]
+
+
+def add_prelabeled_items(api_env, project_id, pairs):
+    """Committed items that are already 'pre_labeled', each with its AI annotation.
+    `pairs` is a list of (text, ai_label); ai_label None = human-only (no AI row)."""
+    ids = []
+    for text, ai_label in pairs:
+        item_id = api_env.conn.execute(
+            "INSERT INTO items (project_id, text, content_hash, status)"
+            " VALUES (%s, %s, %s, 'pre_labeled') RETURNING id",
+            (project_id, normalize_text(text), content_hash(text)),
+        ).fetchone()[0]
+        if ai_label is not None:
+            api_env.conn.execute(
+                "INSERT INTO annotations (item_id, project_id, source, label, confidence)"
+                " VALUES (%s, %s, 'ai', %s, 0.8)",
+                (item_id, project_id, ai_label),
+            )
+        ids.append(item_id)
+    return ids
+
+
+def add_committed_user(api_env, role, suffix):
+    """One more committed user under the api_env prefix (deleted afterwards)."""
+    return api_env.conn.execute(
+        "INSERT INTO users (name, role) VALUES (%s, %s) RETURNING id",
+        (f"{api_env.prefix}{suffix}", role),
+    ).fetchone()[0]

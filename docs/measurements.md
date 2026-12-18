@@ -23,3 +23,31 @@ Real numbers only, with the date and how they were measured.
 - **Seed:** `python scripts/seed.py --n 200` run twice. Re-run result: 0 inserted,
   200 skipped. Database afterwards: 1 project (`demo-support`, id 50), 5 labels,
   3 users (annotator, reviewer, admin), 200 items, all `pending`.
+
+## M2–M5: test suite (Dec 18, 2026)
+- **Command:** `pytest -q`, run by Claude in a cloud container against a local
+  PostgreSQL 16 (not Neon), Python 3.13.
+- **Result:** 63 passed in 3.98s. Before this work: 37 passed (same machine).
+
+## M2: concurrency test (`test_20_parallel_claims_get_20_different_items`)
+- 25 reviewers, each on their own connection, released at the same instant by a
+  `threading.Barrier`, claim from 20 queued items.
+- **With the real query:** 20 different items claimed, 5 got nothing. Passed.
+- **Check that the test can fail** (code changed temporarily, then restored):
+  - query with no `FOR UPDATE` at all: **25 claims for 20 items**, so some items went
+    to two reviewers. The test failed, as it should.
+  - query with `FOR UPDATE` but no `SKIP LOCKED`: the test still passed on this fast local
+    database. `SKIP LOCKED`'s benefit is that the second reviewer doesn't wait; that
+    wasn't measurable here.
+
+## M3: queue query on 50,000 items, without vs with the index
+- **Command:** `python scripts/benchmark_queue.py` (median of 7 `EXPLAIN ANALYZE` runs each,
+  every run rolled back). Local PostgreSQL 16 in a cloud container, Dec 18, 2026.
+- **Data:** one project with 50,000 items: 1,000 waiting (`pre_labeled`), 49,000 `approved`.
+- **Run 1:** without 4.832 ms (Seq Scan on items) → with 1.162 ms (Bitmap Heap Scan): 4.2x
+- **Run 2:** without 5.300 ms (Seq Scan on items) → with 0.914 ms (Bitmap Heap Scan): 5.8x
+- **Not yet measured on Neon.** Run the script there and add the numbers; network time to
+  Neon is not part of these figures (Execution Time only).
+
+## M5: mock vs Claude agreement
+- Not measured yet: needs an `ANTHROPIC_API_KEY` (a few cents for 100 items).

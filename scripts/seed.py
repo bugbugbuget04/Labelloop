@@ -2,7 +2,8 @@
 
 Run from the project root:
     python scripts/seed.py --n 200        # the demo set
-    python scripts/seed.py --n 50000      # the M3 index benchmark
+    python scripts/seed.py --n 50000      # a bigger support set
+    python scripts/seed.py --dataset ultrafeedback   # 300 real AI answers to grade
 
 Safe to run twice: existing rows are skipped, not duplicated.
 """
@@ -17,9 +18,16 @@ sys.path.insert(0, str(ROOT))
 from app.db import get_conn  # noqa: E402
 from app.hashing import content_hash, normalize_text  # noqa: E402
 
-CSV_PATH = ROOT / "data" / "seed.csv"
-PROJECT_NAME = "demo-support"
-LABELS = ["billing", "bug", "feature_request", "account", "other"]
+# Two demo sets. "support": synthetic customer messages (the default).
+# "ultrafeedback": real prompt + answer pairs from openbmb/UltraFeedback (see data/README.md);
+# the job is to grade how helpful each AI answer is.
+DATASETS = {
+    "support": (ROOT / "data" / "seed.csv", "demo-support",
+                ["billing", "bug", "feature_request", "account", "other"]),
+    "ultrafeedback": (ROOT / "data" / "ultrafeedback_demo.csv", "demo-ultrafeedback",
+                      ["helpful", "partly_helpful", "unhelpful"]),
+}
+CSV_PATH, PROJECT_NAME, LABELS = DATASETS["support"]
 DEMO_USERS = [
     ("Demo Annotator", "annotator"),
     ("Demo Reviewer", "reviewer"),
@@ -81,7 +89,13 @@ def insert_items(conn, project_id: int, texts: list[str]) -> int:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--n", type=int, default=200, help="how many items")
+    parser.add_argument("--dataset", choices=DATASETS, default="support")
     args = parser.parse_args()
+
+    global CSV_PATH, PROJECT_NAME, LABELS
+    CSV_PATH, PROJECT_NAME, LABELS = DATASETS[args.dataset]
+    if args.dataset == "ultrafeedback":
+        args.n = min(args.n, 300) if args.n != 200 else 300  # the file has 300 rows
 
     texts = load_texts(args.n)
     # One transaction: either everything is seeded or nothing is.

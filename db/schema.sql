@@ -40,7 +40,10 @@ CREATE TABLE items (
     CHECK ((locked_by IS NULL) = (locked_at IS NULL)),
     CHECK (status <> 'in_review' OR locked_by IS NOT NULL)
 );
--- No queue index here on purpose: M3 measures the queue query before and after adding it.
+-- The review queue's index (M3). Measured before/after with scripts/benchmark_queue.py;
+-- numbers in docs/measurements.md. Matches the queue query: one project, one status,
+-- oldest first.
+CREATE INDEX items_queue_idx ON items (project_id, status, created_at);
 
 -- annotations: one row per label suggestion (AI) or human label
 CREATE TABLE annotations (

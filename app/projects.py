@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
 
 from app.audit import write_audit
-from app.deps import User, get_db, require_role
+from app.deps import User, current_user, get_db, require_role
 
 router = APIRouter()
 
@@ -67,3 +67,14 @@ def create_project(
             raise HTTPException(status_code=409, detail="a project with that name already exists") from None
         raise
     return ProjectOut(id=project_id, name=body.name, labels=body.labels)
+
+
+@router.get("/projects", response_model=list[ProjectOut])
+def list_projects(user: User = Depends(current_user), conn=Depends(get_db)):
+    """Every project with its labels, newest first (for the screens' project picker)."""
+    rows = conn.execute(
+        "SELECT p.id, p.name, array_agg(l.label ORDER BY l.label)"
+        " FROM projects p JOIN project_labels l ON l.project_id = p.id"
+        " GROUP BY p.id, p.name ORDER BY p.id DESC"
+    ).fetchall()
+    return [ProjectOut(id=r[0], name=r[1], labels=r[2]) for r in rows]

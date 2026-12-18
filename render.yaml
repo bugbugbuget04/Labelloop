@@ -1,0 +1,21 @@
+# Render Blueprint for the API. In Render: New -> Blueprint -> pick this repo.
+# It asks you for the values marked `sync: false` (they are secrets or depend on you).
+services:
+  - type: web
+    name: labelloop-api
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.8"
+      - key: DATABASE_URL        # your Neon connection string
+        sync: false
+      - key: ALLOWED_ORIGINS     # your Vercel address, e.g. https://labelloop.vercel.app
+        sync: false
+      - key: LABELER
+        value: mock              # change to "claude" once ANTHROPIC_API_KEY is set
+      - key: ANTHROPIC_API_KEY   # optional; only for LABELER=claude (costs a little per item)
+        sync: false

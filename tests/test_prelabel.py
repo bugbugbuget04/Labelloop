@@ -71,17 +71,64 @@ def test_second_prelabel_run_finds_nothing_to_do(api_env, fake_labeler):
     assert count == 2   # no duplicates
 
 
-def test_invalid_labeler_answer_leaves_that_item_pending(api_env, fake_labeler):
+def test_invalid_labeler_answer_twice_sends_item_to_human_only_review(api_env, fake_labeler):
     project_id = make_committed_project(api_env)
     add_committed_items(api_env, project_id, ["fine", "nonsense here"])
 
     response = prelabel(project_id, api_env.users["admin"])
 
-    assert response.json() == {"labeled": 1, "failed": 1, "remaining_pending": 1, "labeler": "fake"}
-    status = api_env.conn.execute(
-        "SELECT status FROM items WHERE project_id = %s AND text = 'nonsense here'", (project_id,)
-    ).fetchone()[0]
-    assert status == "pending"
+    assert response.json() == {"labeled": 1, "failed": 1, "remaining_pending": 0, "labeler": "fake"}
+    status, ai_rows = api_env.conn.execute(
+        "SELECT i.status, (SELECT count(*) FROM annotations a WHERE a.item_id = i.id)"
+        " FROM items i WHERE project_id = %s AND text = 'nonsense here'", (project_id,)
+    ).fetchone()
+    assert status == "pre_labeled"   # in the review queue...
+    assert ai_rows == 0               # ...with no AI label: a human labels it from scratch
+
+
+def test_labeler_retried_once_before_giving_up(api_env):
+    calls = []
+
+    class FlakyLabeler:
+        name = "flaky"
+
+        def label(self, text, labels):
+            calls.append(text)
+            return ("bad", 0.5) if len(calls) == 1 else (labels[0], 0.7)
+
+    app.dependency_overrides[get_labeler] = lambda: FlakyLabeler()
+    try:
+        project_id = make_committed_project(api_env)
+        add_committed_items(api_env, project_id, ["only one"])
+        response = prelabel(project_id, api_env.users["admin"])
+    finally:
+        app.dependency_overrides.pop(get_labeler, None)
+
+    assert response.json()["labeled"] == 1
+    assert calls == ["only one", "only one"]
+
+
+def test_labeler_down_returns_503_and_saves_nothing(api_env):
+    from app.labelers import LabelerUnavailable
+
+    class DownLabeler:
+        name = "down"
+
+        def label(self, text, labels):
+            raise LabelerUnavailable("no network")
+
+    app.dependency_overrides[get_labeler] = lambda: DownLabeler()
+    try:
+        project_id = make_committed_project(api_env)
+        add_committed_items(api_env, project_id, ["a", "b"])
+        response = prelabel(project_id, api_env.users["admin"])
+    finally:
+        app.dependency_overrides.pop(get_labeler, None)
+
+    assert response.status_code == 503
+    statuses = {r[0] for r in api_env.conn.execute(
+        "SELECT status FROM items WHERE project_id = %s", (project_id,))}
+    assert statuses == {"pending"}
 
 
 def test_limit_caps_one_run_and_reports_what_is_left(api_env, fake_labeler):

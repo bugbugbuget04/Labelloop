@@ -3,6 +3,7 @@
 The endpoint only knows the `Labeler` shape below, so swapping the mock for
 Claude later (M5) changes nothing in the endpoint.
 """
+import json
 from typing import Protocol
 
 from fastapi import HTTPException
@@ -65,9 +66,84 @@ class MockLabeler:
         fallback = "other" if "other" in labels else labels[0]
         return fallback, 0.3
 
+class LabelerUnavailable(Exception):
+    """The AI service can't be reached at all (no key, network down, rate limited).
+    Different from a bad answer: a bad answer is the item's problem, this is ours."""
+
+
+SYSTEM_PROMPT = (
+    "You label items for a data-labelling team. Read the item and choose exactly one "
+    "label from the allowed list. Also give your confidence that the label is right, "
+    "as a number from 0 to 1. A human reviewer checks every label you give."
+)
+
+
+class ClaudeLabeler:
+    """Asks Claude to pick one label (SPEC section 7).
+
+    Structured outputs make Claude answer in our JSON shape, but the endpoint still
+    checks the answer with is_valid_result(): never trust the labeler.
+    Returns None for a bad answer, so prelabel retries once and then sends the item
+    to human-only review.
+    """
+
+    name = "claude"
+
+    def __init__(self, api_key: str, model: str):
+        import anthropic  # only needed when LABELER=claude
+
+        self._anthropic = anthropic
+        self.client = anthropic.Anthropic(api_key=api_key, timeout=30.0)
+        self.model = model
+
+    def label(self, text: str, labels: list[str]):
+        anthropic = self._anthropic
+        try:
+            response = self.client.messages.create(
+                model=self.model,
+                max_tokens=1024,
+                system=SYSTEM_PROMPT,
+                messages=[{"role": "user", "content":
+                           f"Allowed labels: {', '.join(labels)}\n\nItem:\n{text}"}],
+                output_config={
+                    "effort": "low",  # a short classification: keep it cheap and fast
+                    "format": {
+                        "type": "json_schema",
+                        "schema": {
+                            "type": "object",
+                            "properties": {
+                                "label": {"type": "string", "enum": labels},
+                                "confidence": {"type": "number"},
+                            },
+                            "required": ["label", "confidence"],
+                            "additionalProperties": False,
+                        },
+                    },
+                },
+            )
+        except (anthropic.AuthenticationError, anthropic.PermissionDeniedError,
+                anthropic.RateLimitError, anthropic.APIConnectionError,
+                anthropic.InternalServerError) as err:
+            raise LabelerUnavailable(type(err).__name__) from err
+        except anthropic.BadRequestError:
+            return None  # this item's request was rejected (e.g. too long): human-only
+
+        if response.stop_reason != "end_turn":
+            return None  # refusal or cut off: treat as a bad answer
+        text_out = next((b.text for b in response.content if b.type == "text"), "")
+        try:
+            data = json.loads(text_out)
+            return data["label"], data["confidence"]
+        except (json.JSONDecodeError, KeyError, TypeError):
+            return None
+
+
 def get_labeler() -> Labeler:
     """FastAPI dependency: pick the labeler named in the LABELER setting."""
     if settings.labeler == "mock":
         return MockLabeler()
     # settings.labeler can only be "mock" or "claude" (config.py refuses to start otherwise)
-    raise HTTPException(status_code=501, detail="the Claude labeler is not built yet (M5)")
+    if not settings.anthropic_api_key:
+        raise HTTPException(status_code=503,
+                            detail="LABELER=claude needs ANTHROPIC_API_KEY in the environment")
+    return ClaudeLabeler(settings.anthropic_api_key, settings.claude_model)

@@ -1,0 +1,31 @@
+:root { font-family: system-ui, sans-serif; color: #1d2433; background: #f5f6f8; }
+body { margin: 0; }
+.app { max-width: 860px; margin: 0 auto; padding: 24px 16px 48px; }
+header h1 { margin: 0; font-size: 28px; }
+.tagline { margin: 4px 0 16px; color: #5a6275; }
+.pickers { display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 12px; }
+.pickers label { display: flex; flex-direction: column; font-size: 13px; color: #5a6275; gap: 4px; }
+select, input, button { font: inherit; padding: 8px 10px; border-radius: 8px; border: 1px solid #c9cfdb; background: #fff; }
+button { cursor: pointer; }
+button:disabled { opacity: 0.5; cursor: default; }
+nav { display: flex; gap: 8px; margin-bottom: 20px; }
+.tab.active { background: #1d2433; color: #fff; border-color: #1d2433; }
+.card { background: #fff; border: 1px solid #e2e6ee; border-radius: 12px; padding: 20px; margin-bottom: 16px; }
+.item-text { white-space: pre-wrap; font-family: inherit; font-size: 16px; line-height: 1.5; max-height: 50vh; overflow: auto; background: #f9fafc; padding: 12px; border-radius: 8px; }
+.ai { font-size: 17px; }
+.ai.warn { color: #9a5b00; }
+.actions, .correct { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+.approve { background: #e7f6ec; border-color: #86c79a; }
+.reject { background: #fbeaea; border-color: #e0a0a0; }
+.muted, .hint { color: #5a6275; }
+.error { color: #b3261e; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+.tile { background: #fff; border: 1px solid #e2e6ee; border-radius: 12px; padding: 16px; color: #5a6275; font-size: 13px; }
+.tile span { display: block; font-size: 28px; font-weight: 600; color: #1d2433; }
+table { border-collapse: collapse; background: #fff; margin-bottom: 12px; }
+td, th { border: 1px solid #e2e6ee; padding: 6px 12px; text-align: left; }
+.confusion td { text-align: center; }
+.diag { background: #e7f6ec; }
+.off { background: #fbeaea; }
+.upload input { display: block; margin-bottom: 10px; width: 100%; box-sizing: border-box; }
+footer { margin-top: 40px; font-size: 13px; color: #5a6275; }

@@ -180,3 +180,60 @@ Each real choice: options considered, what we picked, and why.
   `limit` or more items fail permanently, later items are never reached. The mock cannot
   fail, so this is not reachable today. M5 (SPEC §7: retry once, then mark the item for
   human-only review) removes it by moving failed items out of `pending`.
+
+## M2: review queue and review step (Dec 18, 2026)
+- **Claim = the SPEC section 5 query**, in `app/review.py` as `CLAIM_SQL`, so the API
+  and the benchmark run the exact same SQL. `ORDER BY created_at, id`: the id breaks ties
+  when many items share a timestamp (bulk uploads do).
+- **Asking twice gives the same item back.** If a reviewer already holds an unexpired item
+  in that project, `queue/next` returns it instead of locking a second one. Without this, a
+  page refresh would quietly lock items nobody is looking at for 10 minutes.
+- **Empty queue = 204 No Content**, not 404: the project exists, there's just nothing to do.
+- **Review rules** (409 = the lock, 422 = the input):
+  - only the reviewer holding an unexpired lock may review (409 otherwise);
+  - `approve` stores the AI's label as `final_label`, so stats only ever compare two columns;
+  - `correct` needs a label from the project, and not the AI's own (that's an approve);
+  - `reject` = the item itself is unusable, so no `final_label`.
+- **The label rule stays in the database.** A wrong `final_label` is caught by the foreign key
+  `(project_id, final_label) -> project_labels`; the API only turns that error into a 422.
+- **The item row is locked (`SELECT ... FOR UPDATE`) during a review**, so two clicks on
+  Submit can't both pass the checks. `reviews.item_id UNIQUE` is the database's backstop.
+
+## M3: stats and the queue index
+- **Agreement % = approved / (approved + corrected).** Rejected items have no final label,
+  and human-only items have no AI label, so neither can agree or disagree; they're counted
+  separately (`by_status.rejected`, `human_only`).
+- **Index `items (project_id, status, created_at)`**, matching the queue query's filter and
+  order. Added to `schema.sql`; an existing database gets it from
+  `db/migrations/001_queue_index.sql` (no data loss, unlike `apply_schema.py --reset`).
+- **Finding from EXPLAIN:** the plan is a Bitmap Heap Scan plus a sort, not a straight
+  index scan, because the query asks for two statuses (`pre_labeled` OR expired
+  `in_review`). The index still skips the 49,000 rows that are already reviewed, which is
+  where the time went. Possible next step, not done: split it into two queries so each can
+  read the index in order.
+
+## M4: frontend
+- One page with three tabs (Review, Dashboard, Upload) and no router package: fewer
+  dependencies, and nothing here needs separate URLs.
+- "Who are you" is a dropdown filled from `GET /users` (public on purpose; the demo's stand-in
+  for a login, the same known limitation as the `X-User-Id` header).
+- A 409 on the review screen means the 10-minute lock ran out: the screen says so and loads
+  the next item.
+- CORS: the browser blocks calls from the Vercel site to the Render API unless the API lists
+  that site in `ALLOWED_ORIGINS`.
+
+## M5: Claude labeler
+- **Retry once, then human-only (SPEC section 7).** If the labeler's answer fails
+  `is_valid_result` twice, the item moves to `pre_labeled` with **no** AI annotation. It
+  enters the review queue and the reviewer must use Correct (Approve is refused). This
+  closes the M2 known limitation: a bad item can no longer sit in `pending` forever.
+- **A bad answer is not the same as the service being down.** No key, network errors,
+  rate limits and server errors raise `LabelerUnavailable`; the whole prelabel run then
+  returns 503 and rolls back, so nothing is half-saved and it can simply be run again.
+- **Model:** `claude-haiku-5-5` by default (SPEC section 7: small and cheap), set with
+  `CLAUDE_MODEL`. `effort: low`, because one label is a short task.
+- **Structured outputs** make Claude answer as `{"label", "confidence"}` with `label` limited
+  to the project's labels, but the endpoint still checks every answer.
+- **New package: `anthropic`** (the official SDK), only imported when `LABELER=claude`.
+- **Deploy:** `render.yaml` (API on Render, free plan) + Vercel for `web/` + Neon for the
+  database. Secrets are entered in Render's dashboard, never committed.

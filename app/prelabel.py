@@ -3,7 +3,7 @@ from pydantic import BaseModel
 
 from app.audit import write_audit_many
 from app.deps import User, get_db, require_role
-from app.labelers import Labeler, get_labeler
+from app.labelers import Labeler, LabelerUnavailable, get_labeler
 
 router = APIRouter()
 
@@ -56,13 +56,33 @@ def prelabel(
         ).fetchall()
 
         accepted = []  # (item_id, label, confidence)
-        failed = 0
+        human_only = []  # item ids the labeler could not label, even on a second try
         for item_id, text in items:
-            result = labeler.label(text, labels)
+            try:
+                result = labeler.label(text, labels)
+                if not is_valid_result(result, labels):
+                    result = labeler.label(text, labels)  # SPEC section 7: retry once
+            except LabelerUnavailable as err:
+                # The AI service itself is down (no key, network, rate limit). Nothing in
+                # this run is saved (the transaction rolls back), so it is safe to retry later.
+                raise HTTPException(status_code=503, detail=f"labeler unavailable: {err}") from None
             if is_valid_result(result, labels):
                 accepted.append((item_id, result[0], float(result[1])))
             else:
-                failed += 1  # stays 'pending'
+                human_only.append(item_id)
+        failed = len(human_only)
+
+        if human_only:
+            # Bad answer twice: skip the AI for this item. It goes into the review queue
+            # with no AI label, and the reviewer labels it from scratch ("human-only").
+            # This also stops a bad item from blocking the pending queue forever.
+            conn.execute(
+                "UPDATE items SET status = 'pre_labeled' WHERE id = ANY(%s)", (human_only,)
+            )
+            write_audit_many(conn, [
+                ("item", i, "prelabel_failed", user.id, {"labeler": labeler.name})
+                for i in human_only
+            ])
 
         if accepted:
             # Three batches instead of three statements per item: each statement is a
