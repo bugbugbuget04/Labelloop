@@ -5,7 +5,8 @@ services:
     name: labelloop-api
     runtime: python
     plan: free
-    buildCommand: pip install -r requirements.txt
+    # setup_db.py creates the tables on an empty database and never wipes an existing one.
+    buildCommand: pip install -r requirements.txt && python scripts/setup_db.py
     startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /health
     envVars:
