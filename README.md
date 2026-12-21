@@ -3,7 +3,9 @@
 **AI labels your data first, a human reviews each label, and the system tracks how often the AI was right.**
 Faster than labelling everything by hand, and every final label is still checked by a person.
 
-**Live app:** _add your Vercel link_ · **API docs:** _add your Render link_ + `/docs` · **2-minute video:** _add link_
+**Live app:** https://labelloop-xi.vercel.app · **API docs:** https://labelloop-api.onrender.com/docs · **2-minute video:** _add link_
+
+_The API runs on Render's free plan, so the first visit after a quiet spell can take about a minute to wake it up._
 
 _Add a screenshot of the review screen here once it is live._
 
