@@ -1,6 +1,7 @@
 from fastapi.testclient import TestClient
 
 from app.main import app
+from tests.helpers import auth
 
 client = TestClient(app)
 
@@ -18,6 +19,11 @@ def make_project_row(api_env, suffix="items") -> int:
         "INSERT INTO project_labels (project_id, label) VALUES (%s, 'billing')",
         (project_id,),
     )
+    conn.execute(
+        "INSERT INTO project_members (project_id, user_id)"
+        " SELECT %s, id FROM users WHERE name LIKE %s",
+        (project_id, api_env.prefix + "%"),
+    )
     return project_id
 
 
@@ -25,7 +31,7 @@ def upload(project_id, body, user_id, content_type="text/csv"):
     return client.post(
         f"/projects/{project_id}/items",
         content=body,
-        headers={"X-User-Id": str(user_id), "Content-Type": content_type},
+        headers={**auth(user_id), "Content-Type": content_type},
     )
 
 

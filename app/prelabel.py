@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 
 from app.audit import write_audit_many
-from app.deps import User, get_db, require_role
+from app.deps import User, get_db, require_member, require_role
 from app.labelers import Labeler, LabelerUnavailable, get_labeler
 
 router = APIRouter()
@@ -37,8 +37,7 @@ def prelabel(
     labeler: Labeler = Depends(get_labeler),
     conn=Depends(get_db),
 ):
-    if conn.execute("SELECT 1 FROM projects WHERE id = %s", (project_id,)).fetchone() is None:
-        raise HTTPException(status_code=404, detail="project not found")
+    require_member(conn, project_id, user)  # 404 unless you belong to this project
     labels = [r[0] for r in conn.execute(
         "SELECT label FROM project_labels WHERE project_id = %s ORDER BY label", (project_id,)
     )]

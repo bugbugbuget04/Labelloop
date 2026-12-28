@@ -20,3 +20,5 @@ services:
         value: mock              # change to "claude" once ANTHROPIC_API_KEY is set
       - key: ANTHROPIC_API_KEY   # optional; only for LABELER=claude (costs a little per item)
         sync: false
+      - key: DEMO_PASSWORD       # password for admin@/reviewer@/annotator@example.com (8+ chars)
+        sync: false

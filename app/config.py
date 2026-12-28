@@ -14,6 +14,10 @@ class Settings(BaseSettings):
     claude_model: str = "claude-haiku-5-5"
     # Which websites may call the API from a browser (the React app). Comma-separated.
     allowed_origins: str = "http://localhost:5173"
+    # Login cookie. Secure = only sent over HTTPS. Browsers still accept it on
+    # http://localhost, so leave this True unless your browser refuses to log you in locally.
+    cookie_secure: bool = True
+    session_days: int = 7
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

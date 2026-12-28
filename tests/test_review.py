@@ -6,13 +6,13 @@ from fastapi.testclient import TestClient
 from app.db import get_conn
 from app.main import app
 from app.review import claim_next
-from tests.helpers import add_committed_user, add_prelabeled_items, make_committed_project
+from tests.helpers import auth, add_committed_user, add_prelabeled_items, make_committed_project
 
 client = TestClient(app)
 
 
 def post(path, user_id, **kwargs):
-    return client.post(path, headers={"X-User-Id": str(user_id)}, **kwargs)
+    return client.post(path, headers=auth(user_id), **kwargs)
 
 
 def next_item(project_id, user_id):
@@ -163,7 +163,7 @@ def test_correct_needs_a_label_from_this_project(api_env):
     assert review(item, reviewer, decision="correct", final_label="weather").status_code == 422
     assert review(item, reviewer, decision="correct", final_label="billing").status_code == 422
     # none of those failed attempts saved anything
-    assert client.get(f"/items/{item}", headers={"X-User-Id": str(reviewer)}).json()["review"] is None
+    assert client.get(f"/items/{item}", headers=auth(reviewer)).json()["review"] is None
 
 
 def test_reject_has_no_final_label(api_env):
@@ -201,11 +201,11 @@ def test_get_item_shows_annotations_and_review(api_env):
     _, item = claim(api_env)
     review(item, api_env.users["reviewer"], decision="correct", final_label="bug")
 
-    body = client.get(f"/items/{item}", headers={"X-User-Id": str(api_env.users["annotator"])}).json()
+    body = client.get(f"/items/{item}", headers=auth(api_env.users["annotator"])).json()
 
     assert body["text"] == "I was charged twice"
     assert body["annotations"] == [
         {"source": "ai", "label": "billing", "confidence": 0.8, "annotator_id": None}]
     assert body["review"]["decision"] == "correct"
     assert client.get("/items/999999999",
-                      headers={"X-User-Id": str(api_env.users["annotator"])}).status_code == 404
+                      headers=auth(api_env.users["annotator"])).status_code == 404

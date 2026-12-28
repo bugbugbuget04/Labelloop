@@ -3,9 +3,10 @@
 A "dependency" is a function FastAPI runs BEFORE your endpoint and whose
 result it passes in as a parameter (`Depends(...)`).
 """
+import hashlib
 from dataclasses import dataclass
 
-from fastapi import Depends, Header, HTTPException
+from fastapi import Cookie, Depends, HTTPException
 
 from app.db import get_conn
 
@@ -34,26 +35,42 @@ class User:
     role: str
 
 
+SESSION_COOKIE = "ll_session"
+
+
+def hash_token(token: str) -> str:
+    """The database keeps only this hash of a session token, never the token itself."""
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
 def current_user(
-    x_user_id: str | None = Header(default=None),
+    ll_session: str | None = Cookie(default=None),
     conn=Depends(get_db),
 ) -> User:
-    """Demo identity: the caller says who they are in the X-User-Id header.
-    NOT real authentication (anyone can send any id); a known limitation.
-    """
-    if x_user_id is None:
-        raise HTTPException(status_code=401, detail="missing X-User-Id header")
-    try:
-        user_id = int(x_user_id)
-    except ValueError:
-        raise HTTPException(status_code=401, detail="X-User-Id must be a number") from None
-
+    """Who is calling, from the login cookie. The cookie holds a long random token;
+    we look up its hash in `sessions`. No cookie, an unknown token or an expired
+    session: 401, log in again."""
+    if not ll_session:
+        raise HTTPException(status_code=401, detail="please log in")
     row = conn.execute(
-        "SELECT id, name, role FROM users WHERE id = %s", (user_id,)
+        "SELECT u.id, u.name, u.role FROM sessions s JOIN users u ON u.id = s.user_id"
+        " WHERE s.token_hash = %s AND s.expires_at > now()",
+        (hash_token(ll_session),),
     ).fetchone()
     if row is None:
-        raise HTTPException(status_code=401, detail="unknown user")
+        raise HTTPException(status_code=401, detail="your login has expired; please log in again")
     return User(id=row[0], name=row[1], role=row[2])
+
+
+def require_member(conn, project_id: int, user: User) -> None:
+    """The ownership check: you may only see or change a project you belong to
+    (project_members). A project you don't belong to answers 404, exactly like one that
+    doesn't exist, so nobody can find out which project ids are real."""
+    if conn.execute(
+        "SELECT 1 FROM project_members WHERE project_id = %s AND user_id = %s",
+        (project_id, user.id),
+    ).fetchone() is None:
+        raise HTTPException(status_code=404, detail="project not found")
 
 
 def require_role(*allowed_roles: str):

@@ -5,8 +5,14 @@ CREATE TABLE users (
     id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     name        text NOT NULL CHECK (btrim(name) <> ''),
     role        text NOT NULL CHECK (role IN ('annotator', 'reviewer', 'admin')),
-    created_at  timestamptz NOT NULL DEFAULT now()
+    created_at  timestamptz NOT NULL DEFAULT now(),
+    -- login (db/migrations/002_login.sql adds these to an older database)
+    email          text,                       -- stored lowercase by the API
+    password_hash  text,                       -- scrypt; NULL = can't log in yet
+    failed_logins  integer NOT NULL DEFAULT 0, -- wrong passwords in a row
+    locked_until   timestamptz                 -- set after too many wrong passwords
 );
+CREATE UNIQUE INDEX users_email_key ON users (email);
 -- Names are not UNIQUE: two real people can share a name (e.g. two "Rahul"s); the id is what identifies a user.
 
 -- projects
@@ -15,6 +21,23 @@ CREATE TABLE projects (
     name        text NOT NULL UNIQUE CHECK (btrim(name) <> ''),
     created_at  timestamptz NOT NULL DEFAULT now()
 );
+
+-- project_members: who may see and work on which project. Every route checks it.
+CREATE TABLE project_members (
+    project_id  bigint NOT NULL REFERENCES projects (id) ON DELETE CASCADE,
+    user_id     bigint NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    PRIMARY KEY (project_id, user_id)
+);
+CREATE INDEX project_members_user_idx ON project_members (user_id);
+
+-- sessions: one row per logged-in browser. Only a hash of the cookie's token is stored.
+CREATE TABLE sessions (
+    token_hash  text PRIMARY KEY,
+    user_id     bigint NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    created_at  timestamptz NOT NULL DEFAULT now(),
+    expires_at  timestamptz NOT NULL
+);
+CREATE INDEX sessions_user_idx ON sessions (user_id);
 
 -- project_labels: the allowed labels for each project (option C, see docs/decisions.md)
 CREATE TABLE project_labels (

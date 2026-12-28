@@ -1,7 +1,10 @@
 // Every call to the LabelLoop API goes through here.
-// The API knows who you are from the X-User-Id header (the demo stand-in for a login).
+// The API knows who you are from the login cookie. The browser sends it by itself; page
+// code can't even read it (HttpOnly). Calls go to /api on this same site: Vercel (and
+// Vite, when you run it locally) passes them on to the API, so the cookie stays
+// "same-site" and the browser keeps it.
 
-const BASE = (import.meta.env.VITE_API_URL ?? "http://localhost:8000").replace(/\/$/, "");
+const BASE = (import.meta.env.VITE_API_URL ?? "/api").replace(/\/$/, "");
 
 export type User = { id: number; name: string; role: string };
 export type Project = { id: number; name: string; labels: string[] };
@@ -31,14 +34,14 @@ export class ApiError extends Error {
   }
 }
 
-async function call<T>(userId: number | null, method: string, path: string,
+async function call<T>(method: string, path: string,
                        body?: unknown, contentType = "application/json"): Promise<T> {
   const headers: Record<string, string> = {};
-  if (userId !== null) headers["X-User-Id"] = String(userId);
   if (body !== undefined) headers["Content-Type"] = contentType;
   const res = await fetch(BASE + path, {
     method,
     headers,
+    credentials: "same-origin",
     body: body === undefined ? undefined
       : contentType === "application/json" ? JSON.stringify(body) : (body as BodyInit),
   });
@@ -52,21 +55,23 @@ async function call<T>(userId: number | null, method: string, path: string,
 }
 
 export const api = {
-  users: () => call<User[]>(null, "GET", "/users"),
-  projects: (u: number) => call<Project[]>(u, "GET", "/projects"),
-  createProject: (u: number, name: string, labels: string[]) =>
-    call<Project>(u, "POST", "/projects", { name, labels }),
-  upload: (u: number, projectId: number, csv: string) =>
+  login: (email: string, password: string) => call<User>("POST", "/auth/login", { email, password }),
+  logout: () => call<null>("POST", "/auth/logout"),
+  me: () => call<User>("GET", "/auth/me"),
+  projects: () => call<Project[]>("GET", "/projects"),
+  createProject: (name: string, labels: string[]) =>
+    call<Project>("POST", "/projects", { name, labels }),
+  upload: (projectId: number, csv: string) =>
     call<{ inserted: number; skipped_duplicates: number; invalid: number }>(
-      u, "POST", `/projects/${projectId}/items`, csv, "text/csv"),
-  prelabel: (u: number, projectId: number, limit: number) =>
+      "POST", `/projects/${projectId}/items`, csv, "text/csv"),
+  prelabel: (projectId: number, limit: number) =>
     call<{ labeled: number; failed: number; remaining_pending: number; labeler: string }>(
-      u, "POST", `/projects/${projectId}/prelabel?limit=${limit}`),
-  next: (u: number, projectId: number) =>
-    call<Item | null>(u, "POST", `/projects/${projectId}/queue/next`),
-  review: (u: number, itemId: number, decision: string, finalLabel?: string) =>
-    call<Item>(u, "POST", `/items/${itemId}/review`,
+      "POST", `/projects/${projectId}/prelabel?limit=${limit}`),
+  next: (projectId: number) =>
+    call<Item | null>("POST", `/projects/${projectId}/queue/next`),
+  review: (itemId: number, decision: string, finalLabel?: string) =>
+    call<Item>("POST", `/items/${itemId}/review`,
       { decision, ...(finalLabel ? { final_label: finalLabel } : {}) }),
-  stats: (u: number, projectId: number) =>
-    call<Stats>(u, "GET", `/projects/${projectId}/stats`),
+  stats: (projectId: number) =>
+    call<Stats>("GET", `/projects/${projectId}/stats`),
 };

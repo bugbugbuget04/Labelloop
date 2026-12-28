@@ -9,6 +9,7 @@ Safe to run twice: existing rows are skipped, not duplicated.
 """
 import argparse
 import csv
+import os
 import sys
 from pathlib import Path
 
@@ -17,6 +18,7 @@ sys.path.insert(0, str(ROOT))
 
 from app.db import get_conn  # noqa: E402
 from app.hashing import content_hash, normalize_text  # noqa: E402
+from app.passwords import MIN_LENGTH, hash_password  # noqa: E402
 
 # Two demo sets. "support": synthetic customer messages (the default).
 # "ultrafeedback": real prompt + answer pairs from openbmb/UltraFeedback (see data/README.md);
@@ -29,10 +31,12 @@ DATASETS = {
 }
 CSV_PATH, PROJECT_NAME, LABELS = DATASETS["support"]
 DEMO_USERS = [
-    ("Demo Annotator", "annotator"),
-    ("Demo Reviewer", "reviewer"),
-    ("Demo Admin", "admin"),
+    ("Demo Annotator", "annotator", "annotator@example.com"),
+    ("Demo Reviewer", "reviewer", "reviewer@example.com"),
+    ("Demo Admin", "admin", "admin@example.com"),
 ]
+# The demo users' password comes from the DEMO_PASSWORD environment variable (set it on
+# Render). Without it, the demo users get no password and can't log in.
 
 
 def load_texts(n: int) -> list[str]:
@@ -44,17 +48,27 @@ def load_texts(n: int) -> list[str]:
             for i in range(n)]
 
 
-def ensure_users(conn) -> None:
+def ensure_users(conn) -> list[int]:
     # users.name is NOT unique (our decision), so the database can't skip
     # duplicates for us: we look first, then insert only what's missing.
-    for name, role in DEMO_USERS:
-        exists = conn.execute(
-            "SELECT 1 FROM users WHERE name = %s", (name,)
-        ).fetchone()
-        if not exists:
-            conn.execute(
-                "INSERT INTO users (name, role) VALUES (%s, %s)", (name, role)
-            )
+    demo_password = os.environ.get("DEMO_PASSWORD")
+    if demo_password is not None and len(demo_password) < MIN_LENGTH:
+        sys.exit(f"DEMO_PASSWORD must be at least {MIN_LENGTH} characters")
+    ids = []
+    for name, role, email in DEMO_USERS:
+        row = conn.execute("SELECT id FROM users WHERE email = %s", (email,)).fetchone() \
+            or conn.execute("SELECT id FROM users WHERE name = %s AND email IS NULL",
+                            (name,)).fetchone()
+        if row is None:
+            row = conn.execute(
+                "INSERT INTO users (name, role) VALUES (%s, %s) RETURNING id", (name, role)
+            ).fetchone()
+        conn.execute("UPDATE users SET email = %s WHERE id = %s", (email, row[0]))
+        if demo_password:
+            conn.execute("UPDATE users SET password_hash = %s WHERE id = %s",
+                         (hash_password(demo_password), row[0]))
+        ids.append(row[0])
+    return ids
 
 
 def ensure_project(conn) -> int:
@@ -100,8 +114,14 @@ def main() -> None:
     texts = load_texts(args.n)
     # One transaction: either everything is seeded or nothing is.
     with get_conn() as conn:
-        ensure_users(conn)
+        user_ids = ensure_users(conn)
         project_id = ensure_project(conn)
+        for user_id in user_ids:  # the demo users belong to the demo projects
+            conn.execute(
+                "INSERT INTO project_members (project_id, user_id) VALUES (%s, %s)"
+                " ON CONFLICT DO NOTHING",
+                (project_id, user_id),
+            )
         inserted = insert_items(conn, project_id, texts)
     print(f"project {PROJECT_NAME!r} (id {project_id}): "
           f"{inserted} items inserted, {len(texts) - inserted} skipped as duplicates")

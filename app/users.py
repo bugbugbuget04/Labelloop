@@ -1,8 +1,9 @@
-"""The demo user list, so the screens can offer "who are you?" without a login."""
+"""The people who share your projects (admins only). Used to be public, as the demo's
+stand-in for a login page; real login replaced that."""
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
-from app.deps import get_db
+from app.deps import User, get_db, require_role
 
 router = APIRouter()
 
@@ -14,8 +15,11 @@ class UserOut(BaseModel):
 
 
 @router.get("/users", response_model=list[UserOut])
-def list_users(conn=Depends(get_db)):
-    """Public on purpose: it is the demo's stand-in for a login page (a known limitation,
-    like the X-User-Id header itself). Real login is a stretch goal in SPEC section 2."""
-    return [UserOut(id=r[0], name=r[1], role=r[2])
-            for r in conn.execute("SELECT id, name, role FROM users ORDER BY id")]
+def list_users(user: User = Depends(require_role("admin")), conn=Depends(get_db)):
+    return [UserOut(id=r[0], name=r[1], role=r[2]) for r in conn.execute(
+        "SELECT DISTINCT u.id, u.name, u.role FROM users u"
+        " JOIN project_members theirs ON theirs.user_id = u.id"
+        " JOIN project_members mine ON mine.project_id = theirs.project_id AND mine.user_id = %s"
+        " ORDER BY u.id",
+        (user.id,),
+    )]

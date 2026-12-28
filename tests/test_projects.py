@@ -2,12 +2,13 @@ from fastapi.testclient import TestClient
 
 from app.audit import write_audit as real_write_audit
 from app.main import app
+from tests.helpers import auth
 
 client = TestClient(app)
 
 
 def as_user(user_id):
-    return {"X-User-Id": str(user_id)}
+    return auth(user_id)
 
 
 def test_admin_creates_project_with_labels_and_audit_row(api_env):
@@ -124,9 +125,9 @@ def test_duplicate_project_name_returns_409(api_env):
 def test_bad_identity_returns_401(api_env):
     body = {"name": f"{api_env.prefix}nobody", "labels": ["billing"]}
     bad_headers = [
-        {},                           # no header at all
-        {"X-User-Id": "abc"},         # not a number
-        {"X-User-Id": "999999999"},   # a number, but no such user
+        {},                                       # not logged in
+        {"Cookie": "ll_session=made-up-token"},   # a token we never gave out
+        {"X-User-Id": str(api_env.users["admin"])},  # the old demo header no longer works
     ]
     for headers in bad_headers:
         response = client.post("/projects", json=body, headers=headers)

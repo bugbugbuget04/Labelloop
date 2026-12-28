@@ -15,7 +15,7 @@ export default function Review({ user, project }: { user: User; project: Project
     setCorrecting(false);
     setChoice("");
     try {
-      const next = await api.next(user.id, project.id);
+      const next = await api.next(project.id);
       setItem(next);
       setEmpty(next === null);
     } catch (e) {
@@ -31,7 +31,7 @@ export default function Review({ user, project }: { user: User; project: Project
     if (!item || busy) return;
     setBusy(true);
     try {
-      await api.review(user.id, item.id, decision, finalLabel);
+      await api.review(item.id, decision, finalLabel);
       setMessage(`Saved: ${decision}${finalLabel ? ` → ${finalLabel}` : ""}`);
       await loadNext();
     } catch (e) {
@@ -59,7 +59,7 @@ export default function Review({ user, project }: { user: User; project: Project
     return () => window.removeEventListener("keydown", onKey);
   }, [item, decide]);
 
-  if (!canReview) return <p className="hint">Only reviewers and admins can review. Pick another user.</p>;
+  if (!canReview) return <p className="hint">Only reviewers and admins can review. Log in as one.</p>;
   if (empty) return (
     <div className="card">
       <p>Nothing left to review in {project.name}.</p>

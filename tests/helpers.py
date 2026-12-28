@@ -68,6 +68,12 @@ def make_committed_project(api_env, labels=("billing", "bug"), suffix="proj"):
             "INSERT INTO project_labels (project_id, label) VALUES (%s, %s)",
             (project_id, label),
         )
+    # every user of this test belongs to the project (the ownership check)
+    conn.execute(
+        "INSERT INTO project_members (project_id, user_id)"
+        " SELECT %s, id FROM users WHERE name LIKE %s",
+        (project_id, api_env.prefix + "%"),
+    )
     return project_id
 
 
@@ -103,8 +109,39 @@ def add_prelabeled_items(api_env, project_id, pairs):
 
 
 def add_committed_user(api_env, role, suffix):
-    """One more committed user under the api_env prefix (deleted afterwards)."""
-    return api_env.conn.execute(
+    """One more committed user under the api_env prefix (deleted afterwards),
+    a member of every project this test made so far."""
+    user_id = api_env.conn.execute(
         "INSERT INTO users (name, role) VALUES (%s, %s) RETURNING id",
         (f"{api_env.prefix}{suffix}", role),
     ).fetchone()[0]
+    api_env.conn.execute(
+        "INSERT INTO project_members (project_id, user_id)"
+        " SELECT id, %s FROM projects WHERE name LIKE %s",
+        (user_id, api_env.prefix + "%"),
+    )
+    return user_id
+
+
+# --- login -----------------------------------------------------------------
+import secrets as _secrets
+
+from app.db import get_conn as _get_conn
+from app.deps import SESSION_COOKIE, hash_token
+
+_tokens: dict[int, str] = {}
+
+
+def auth(user_id):
+    """Headers that make an API test call as `user_id`: a real session row in the
+    database plus its cookie, exactly what logging in would give the browser."""
+    if user_id not in _tokens:
+        token = _secrets.token_urlsafe(32)
+        with _get_conn() as c:
+            c.execute(
+                "INSERT INTO sessions (token_hash, user_id, expires_at)"
+                " VALUES (%s, %s, now() + interval '1 hour')",
+                (hash_token(token), user_id),
+            )
+        _tokens[user_id] = token
+    return {"Cookie": f"{SESSION_COOKIE}={_tokens[user_id]}"}

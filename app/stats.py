@@ -2,7 +2,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from app.deps import User, current_user, get_db
+from app.deps import User, current_user, get_db, require_member
 
 router = APIRouter()
 
@@ -33,8 +33,7 @@ class Stats(BaseModel):
 
 @router.get("/projects/{project_id}/stats", response_model=Stats)
 def project_stats(project_id: int, user: User = Depends(current_user), conn=Depends(get_db)):
-    if conn.execute("SELECT 1 FROM projects WHERE id = %s", (project_id,)).fetchone() is None:
-        raise HTTPException(status_code=404, detail="project not found")
+    require_member(conn, project_id, user)  # 404 unless you belong to this project
 
     by_status = dict.fromkeys(STATUSES, 0)
     for status, count in conn.execute(

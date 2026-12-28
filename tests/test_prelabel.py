@@ -3,7 +3,7 @@ from fastapi.testclient import TestClient
 
 from app.labelers import get_labeler
 from app.main import app
-from tests.helpers import add_committed_items, make_committed_project
+from tests.helpers import auth, add_committed_items, make_committed_project
 
 client = TestClient(app)
 
@@ -27,7 +27,7 @@ def fake_labeler():
 
 def prelabel(project_id, user_id, **params):
     return client.post(
-        f"/projects/{project_id}/prelabel", params=params, headers={"X-User-Id": str(user_id)}
+        f"/projects/{project_id}/prelabel", params=params, headers=auth(user_id)
     )
 
 

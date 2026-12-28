@@ -3,6 +3,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
+from app.auth import router as auth_router
 from app.db import get_conn
 from app.items import router as items_router
 from app.prelabel import router as prelabel_router
@@ -22,6 +23,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(auth_router)
 app.include_router(projects_router)
 app.include_router(items_router)
 app.include_router(prelabel_router)

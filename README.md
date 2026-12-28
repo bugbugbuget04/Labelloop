@@ -64,7 +64,8 @@ pytest -q
 Screens: `cd web`, `npm install`, `npm run dev`, then open http://localhost:5173.
 
 ## Known limitations
-- Demo identity: you pick a user from a list and the API trusts the `X-User-Id` header. Real login is the next step.
+- Login is email and password only: no sign-up page, no password reset, no two-factor. New users are added with `scripts/set_password.py`.
+- Lockout is per account, so someone who knows an email can keep that account locked by guessing wrong. Rate limits per IP address are the next step.
 - The role check (who may review) is in the API, not the database.
 
 ## If I joined your team: 30-60-90 days

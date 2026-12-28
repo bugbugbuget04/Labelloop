@@ -237,3 +237,25 @@ Each real choice: options considered, what we picked, and why.
 - **New package: `anthropic`** (the official SDK), only imported when `LABELER=claude`.
 - **Deploy:** `render.yaml` (API on Render, free plan) + Vercel for `web/` + Neon for the
   database. Secrets are entered in Render's dashboard, never committed.
+
+## Real login (replaces the X-User-Id header)
+
+- **Passwords:** hashed with scrypt from Python's standard library (`app/passwords.py`), so
+  there's no extra package. A random salt per password; only the hash is stored.
+- **Sessions in the database, not signed tokens:** the cookie holds a random token and the
+  `sessions` table holds its SHA-256 hash. Logging out deletes the row, so a stolen cookie
+  stops working at once. Sessions last 7 days.
+- **Cookie:** HttpOnly (page scripts can't read it), Secure (HTTPS only), SameSite=Lax
+  (not sent on requests other sites start, which blocks CSRF).
+- **Same site on purpose:** the site calls `/api/...` on its own address and Vercel passes
+  those calls on to Render (`web/vercel.json`). A cookie set by a different site
+  (onrender.com) would be a third-party cookie, which Safari and Chrome block.
+- **Lockout:** 5 wrong passwords in a row lock the account for 15 minutes, even for the
+  right password. Wrong password and unknown email give the same answer, and an unknown
+  email still does the slow hash, so timing doesn't give it away. Known gap: a lock
+  reveals that the email exists, and anyone can lock a known account (rate limits next).
+- **Ownership:** `project_members` says who may see which project. Every project route
+  calls `require_member`; a project or item you don't belong to answers 404, the same as
+  one that doesn't exist. The creator of a project joins it; admins add others with
+  `POST /projects/{id}/members`. The migration's first run gives every existing user
+  every existing project, so nothing breaks on the live database.

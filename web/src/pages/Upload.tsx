@@ -23,7 +23,7 @@ export default function Upload({ user, project, onCreated }:
         <input placeholder="project name" value={name} onChange={(e) => setName(e.target.value)} />
         <input placeholder="labels, comma separated" value={labels} onChange={(e) => setLabels(e.target.value)} />
         <button disabled={busy || !name} onClick={() => run(async () => {
-          const p = await api.createProject(user.id, name, labels.split(",").map((l) => l.trim()).filter(Boolean));
+          const p = await api.createProject(name, labels.split(",").map((l) => l.trim()).filter(Boolean));
           onCreated(p);
           return `Created ${p.name}.`;
         })}>Create</button>
@@ -35,7 +35,7 @@ export default function Upload({ user, project, onCreated }:
         <input type="file" accept=".csv,text/csv" disabled={!project || busy} onChange={(e) => {
           const file = e.target.files?.[0];
           if (file && project) run(async () => {
-            const r = await api.upload(user.id, project.id, await file.text());
+            const r = await api.upload(project.id, await file.text());
             return `Added ${r.inserted}, skipped ${r.skipped_duplicates} duplicates, ${r.invalid} blank rows.`;
           });
         }} />
@@ -44,7 +44,7 @@ export default function Upload({ user, project, onCreated }:
       <div className="card">
         <h3>3. Let the AI pre-label</h3>
         <button disabled={!project || busy} onClick={() => project && run(async () => {
-          const r = await api.prelabel(user.id, project.id, 100);
+          const r = await api.prelabel(project.id, 100);
           return `${r.labeler} labelled ${r.labeled}; ${r.failed} go to human-only review; ${r.remaining_pending} still waiting (press again).`;
         })}>Pre-label the next 100</button>
       </div>

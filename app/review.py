@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel
 
 from app.audit import write_audit
-from app.deps import User, current_user, get_db, require_role
+from app.deps import User, current_user, get_db, require_member, require_role
 
 router = APIRouter()
 
@@ -122,8 +122,7 @@ def queue_next(
     user: User = Depends(require_role("reviewer", "admin")),
     conn=Depends(get_db),
 ):
-    if conn.execute("SELECT 1 FROM projects WHERE id = %s", (project_id,)).fetchone() is None:
-        raise HTTPException(status_code=404, detail="project not found")
+    require_member(conn, project_id, user)  # 404 unless you belong to this project
     with conn.transaction():
         item_id = claim_next(conn, project_id, user.id)
     if item_id is None:
@@ -160,6 +159,7 @@ def review_item(
         if item is None:
             raise HTTPException(status_code=404, detail="item not found")
         project_id, status, locked_by, expired = item
+        require_member(conn, project_id, user)
         if status != "in_review" or locked_by != user.id:
             raise HTTPException(status_code=409, detail="you don't hold this item; claim it first")
         if expired:
@@ -208,4 +208,8 @@ def get_item(item_id: int, user: User = Depends(current_user), conn=Depends(get_
     item = load_item(conn, item_id)
     if item is None:
         raise HTTPException(status_code=404, detail="item not found")
+    try:
+        require_member(conn, item.project_id, user)
+    except HTTPException:  # someone else's item looks exactly like a missing one
+        raise HTTPException(status_code=404, detail="item not found") from None
     return item

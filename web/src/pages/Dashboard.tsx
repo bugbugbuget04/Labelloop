@@ -5,7 +5,7 @@ export default function Dashboard({ user, project }: { user: User; project: Proj
   const [stats, setStats] = useState<Stats | null>(null);
   const [error, setError] = useState("");
 
-  const load = () => { api.stats(user.id, project.id).then(setStats).catch((e) => setError(e.message)); };
+  const load = () => { api.stats(project.id).then(setStats).catch((e) => setError(e.message)); };
   useEffect(load, [user.id, project.id]);
 
   if (error) return <p className="error">{error}</p>;

@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
 from app.audit import write_audit
-from app.deps import User, get_db, require_role
+from app.deps import User, get_db, require_member, require_role
 from app.hashing import content_hash, normalize_text
 
 router = APIRouter()
@@ -91,8 +91,7 @@ def upload_items(
     raw: bytes = Depends(csv_body),
     conn=Depends(get_db),
 ):
-    if conn.execute("SELECT 1 FROM projects WHERE id = %s", (project_id,)).fetchone() is None:
-        raise HTTPException(status_code=404, detail="project not found")
+    require_member(conn, project_id, user)  # 404 unless you belong to this project
 
     texts, invalid = parse_texts(raw)
 

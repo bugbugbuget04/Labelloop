@@ -2,13 +2,13 @@
 from fastapi.testclient import TestClient
 
 from app.main import app
-from tests.helpers import add_committed_items, add_prelabeled_items, make_committed_project
+from tests.helpers import auth, add_committed_items, add_prelabeled_items, make_committed_project
 
 client = TestClient(app)
 
 
 def act(api_env, project_id, decision, final_label=None):
-    headers = {"X-User-Id": str(api_env.users["reviewer"])}
+    headers = auth(api_env.users["reviewer"])
     item = client.post(f"/projects/{project_id}/queue/next", headers=headers).json()["id"]
     body = {"decision": decision}
     if final_label:
@@ -29,7 +29,7 @@ def test_stats_counts_agreement_and_confusion(api_env):
     act(api_env, project_id, "correct", "bug")               # e: human-only
 
     stats = client.get(f"/projects/{project_id}/stats",
-                       headers={"X-User-Id": str(api_env.users["annotator"])}).json()
+                       headers=auth(api_env.users["annotator"])).json()
 
     assert stats["total"] == 7
     assert stats["by_status"] == {"pending": 1, "pre_labeled": 1, "in_review": 0,
@@ -47,18 +47,20 @@ def test_stats_counts_agreement_and_confusion(api_env):
 def test_stats_on_a_fresh_project_has_no_agreement_yet(api_env):
     project_id = make_committed_project(api_env)
     stats = client.get(f"/projects/{project_id}/stats",
-                       headers={"X-User-Id": str(api_env.users["admin"])}).json()
+                       headers=auth(api_env.users["admin"])).json()
     assert stats["agreement_pct"] is None and stats["total"] == 0
 
 
 def test_stats_unknown_project_is_404(api_env):
     assert client.get("/projects/999999999/stats",
-                      headers={"X-User-Id": str(api_env.users["admin"])}).status_code == 404
+                      headers=auth(api_env.users["admin"])).status_code == 404
 
 
 def test_projects_and_users_lists(api_env):
     project_id = make_committed_project(api_env)
-    projects = client.get("/projects", headers={"X-User-Id": str(api_env.users["annotator"])}).json()
+    projects = client.get("/projects", headers=auth(api_env.users["annotator"])).json()
     assert {"id": project_id, "name": f"{api_env.prefix}proj", "labels": ["billing", "bug"]} in projects
-    names = [u["name"] for u in client.get("/users").json()]
+    assert client.get("/users").status_code == 401               # no longer public
+    assert client.get("/users", headers=auth(api_env.users["reviewer"])).status_code == 403
+    names = [u["name"] for u in client.get("/users", headers=auth(api_env.users["admin"])).json()]
     assert f"{api_env.prefix}admin" in names

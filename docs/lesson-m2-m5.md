@@ -30,7 +30,7 @@ Read this once, then try the check questions at the end without looking.
   about 5 ms down to about 1 ms.
 
 ## M4: the screens (`web/`)
-- `src/api.ts`: every call to the API, in one place. It adds the `X-User-Id` header.
+- `src/api.ts`: every call to the API, in one place. It sends calls to `/api`, and the browser adds the login cookie by itself.
 - `src/pages/Review.tsx`: shows the item and the AI's guess; A, C and R keys work.
 - `src/pages/Dashboard.tsx`: the stats as tiles and tables.
 - `src/pages/Upload.tsx`: create a project, upload a CSV, run pre-labelling.
