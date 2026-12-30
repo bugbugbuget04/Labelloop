@@ -3,7 +3,7 @@
 **AI labels your data first, a human reviews each label, and the system tracks how often the AI was right.**
 Faster than labelling everything by hand, and every final label is still checked by a person.
 
-**Live app:** https://labelloop-xi.vercel.app · **API docs:** https://labelloop-api.onrender.com/docs · **2-minute video:** _add link_
+**Live app:** https://labelloop-xi.vercel.app · **API docs:** https://labelloop-api.onrender.com/docs · **2-minute video:** _add link_ ([script](docs/demo-script.md))
 
 _The API runs on Render's free plan, so the first visit after a quiet spell can take about a minute to wake it up._
 
@@ -32,6 +32,9 @@ helpful / partly helpful / unhelpful. See [data/README.md](data/README.md).
   10 minutes goes back on the pile. A test sends 25 reviewers at 20 items at the same instant and
   checks that 20 different items are handed out
   ([tests/test_review.py](tests/test_review.py)).
+- **Real login and ownership checks.** Passwords are hashed with scrypt, the session cookie is
+  HttpOnly, Secure and SameSite=Lax, five wrong passwords lock an account for 15 minutes, and every
+  route checks the user belongs to the project ([app/auth.py](app/auth.py), [tests/test_auth.py](tests/test_auth.py)).
 - **Every change writes an audit row in the same transaction**, so the log can never disagree with the data.
 - **Never trust the AI.** Every label is checked against the project's labels; a bad answer is
   retried once, then the item goes to a human with no AI suggestion. If the AI service is down,
